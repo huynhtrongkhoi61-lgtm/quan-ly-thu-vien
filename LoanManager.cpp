@@ -229,7 +229,7 @@ bool loadLoansCSV(LoanManager& lm, const string& filePath) {
         // Chuyen quyen so huu du lieu (move) vao map de tiet kiem bo nho
         string key = r.loanId;
         lm.loansById.emplace(move(key), move(r));
-    }
+    } 
 
     file.close();
     return true;
