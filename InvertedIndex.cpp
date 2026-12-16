@@ -3,7 +3,7 @@
 
 // Kiểm tra ký tự có phải chữ cái hoặc chữ số không
 static bool isWordChar(unsigned char ch) {
-    return std::isalnum(ch) != 0;
+    return std::isalnum(ch) != 0 || ch == '+' || ch == '#';
 }
 
 // Chuyển 1 ký tự sang chữ thường an toàn với unsigned char
@@ -112,23 +112,42 @@ vector<string> searchBookIdsByKeywords(const InvertedIndex& index, const string&
         return result;
     }
 
-    // Lấy tập bookId của từ khóa đầu tiên làm chuẩn ban đầu
-    auto firstIt = index.wordToBooks.find(keywords[0]);
-    if (firstIt == index.wordToBooks.end() || firstIt->second.empty()) {
-        return result;
+    // Tìm từ khóa có số lượng sách ít nhất làm tập ứng viên ban đầu
+    int smallestIdx = 0;
+    size_t smallestSize = 0;
+    bool hasSmallest = false;
+
+    for (int i = 0; i < (int)keywords.size(); i++) {
+        auto it = index.wordToBooks.find(keywords[i]);
+        if (it == index.wordToBooks.end() || it->second.empty()) {
+            // Có bất kỳ từ khóa nào không xuất hiện ở cuốn sách nào thì giao sẽ rỗng
+            return result;
+        }
+
+        size_t currentSize = it->second.size();
+        if (!hasSmallest || currentSize < smallestSize) {
+            smallestSize = currentSize;
+            smallestIdx = i;
+            hasSmallest = true;
+        }
     }
 
+    const unordered_set<string>& baseSet = index.wordToBooks.at(keywords[smallestIdx]);
     vector<string> candidateIds;
-    for (const string& id : firstIt->second) {
+    for (const string& id : baseSet) {
         candidateIds.push_back(id);
     }
 
-    // Lọc từng bookId: chỉ giữ lại nếu có mặt trong TẤT CẢ các từ khóa còn lại
+    // Kiểm tra từng ứng viên xem có có mặt ở tất cả các từ khóa còn lại không
     for (int i = 0; i < (int)candidateIds.size(); i++) {
         const string& id = candidateIds[i];
         bool matchedAll = true;
 
-        for (int k = 1; k < (int)keywords.size(); k++) {
+        for (int k = 0; k < (int)keywords.size(); k++) {
+            if (k == smallestIdx) {
+                continue;
+            }
+
             auto wordIt = index.wordToBooks.find(keywords[k]);
             if (wordIt == index.wordToBooks.end() || wordIt->second.find(id) == wordIt->second.end()) {
                 matchedAll = false;
