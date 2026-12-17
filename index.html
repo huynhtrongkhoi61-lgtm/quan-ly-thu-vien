@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hệ Thống Quản Lý Thư Viện — C++ DSA Core</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .tab-btn.active { background-color: #1e40af; color: #ffffff; }
+    .tab-btn:not(.active):hover { background-color: #1e293b; color: #f8fafc; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex">
+
+  <!-- SIDEBAR -->
+  <aside class="w-64 bg-slate-900 text-slate-200 flex flex-col shrink-0 min-h-screen">
+    <div class="p-5 border-b border-slate-800">
+      <h1 class="text-lg font-bold text-white tracking-tight">Library DSA</h1>
+      <p class="text-xs text-slate-400 mt-1">C++ Backend • 5 Modules</p>
+    </div>
+    <nav class="flex-1 p-3 space-y-1 text-sm">
+      <button onclick="switchTab('catalog')" id="nav-catalog" class="tab-btn active w-full text-left px-3 py-2.5 rounded-lg font-medium transition">
+        1. Kho Sách & Tìm Kiếm (MC1+MC5)
+      </button>
+      <button onclick="switchTab('range')" id="nav-range" class="tab-btn w-full text-left px-3 py-2.5 rounded-lg font-medium transition">
+        2. Lọc Theo Khoảng (MC2)
+      </button>
+      <button onclick="switchTab('loans')" id="nav-loans" class="tab-btn w-full text-left px-3 py-2.5 rounded-lg font-medium transition">
+        3. Mượn / Trả & Quá Hạn (MC3)
+      </button>
+      <button onclick="switchTab('recent')" id="nav-recent" class="tab-btn w-full text-left px-3 py-2.5 rounded-lg font-medium transition">
+        4. Sách Vừa Xem LRU (MC4)
+      </button>
+      <button onclick="switchTab('benchmark')" id="nav-benchmark" class="tab-btn w-full text-left px-3 py-2.5 rounded-lg font-medium transition">
+        5. Benchmark 10k vs 100k
+      </button>
+    </nav>
+    <div class="p-4 border-t border-slate-800 space-y-2 text-xs">
+      <button onclick="saveAllCSV()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 px-3 rounded-lg font-medium transition">
+        Lưu toàn bộ CSV
+      </button>
+      <div class="flex gap-1.5">
+        <button onclick="switchDataset('10k')" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 py-1.5 rounded font-medium">Nạp 10k</button>
+        <button onclick="switchDataset('100k')" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 py-1.5 rounded font-medium">Nạp 100k</button>
+      </div>
+      <label class="block w-full text-center bg-slate-800 hover:bg-slate-700 text-slate-200 py-1.5 rounded font-medium cursor-pointer">
+        Import CSV từ máy
+        <input type="file" accept=".csv" class="hidden" onchange="importUploadedCSV(event)" />
+      </label>
+    </div>
+  </aside>
+
+  <!-- MAIN CONTENT -->
+  <main class="flex-1 p-6 overflow-y-auto">
+
+    <!-- STATS BAR -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+        <div class="text-xs text-slate-500">Tổng đầu sách (MC1)</div>
+        <div id="stat-books" class="text-2xl font-bold text-slate-900 mt-1">0</div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+        <div class="text-xs text-slate-500">Bản sách còn / Tổng</div>
+        <div id="stat-copies" class="text-2xl font-bold text-blue-700 mt-1">0 / 0</div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+        <div class="text-xs text-slate-500">Đang mượn (MC3)</div>
+        <div id="stat-loans" class="text-2xl font-bold text-amber-600 mt-1">0</div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+        <div class="text-xs text-slate-500">LRU Cache (MC4)</div>
+        <div id="stat-lru" class="text-2xl font-bold text-purple-700 mt-1">0 / 20</div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+        <div class="text-xs text-slate-500">Từ khóa Index (MC5)</div>
+        <div id="stat-words" class="text-2xl font-bold text-emerald-700 mt-1">0</div>
+      </div>
+    </div>
+
+    <!-- ==================== TAB 1: CATALOG (MC1 + MC5) ==================== -->
+    <section id="tab-catalog" class="space-y-5">
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-lg font-bold text-slate-900">Kho Sách & Tra Cứu (Hash Table O(1) + Inverted Index)</h2>
+          <button onclick="openBookModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium">
+            + Thêm sách mới
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <!-- Tra cứu O(1) MC1 -->
+          <div class="flex gap-2">
+            <input id="exact-id-input" type="text" placeholder="Tra cứu chính xác mã sách (VD: BK000001)..."
+                   class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                   onkeydown="if(event.key==='Enter') lookupExactBook()" />
+            <button onclick="lookupExactBook()" class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-medium">
+              Tra O(1)
+            </button>
+          </div>
+          <!-- Tìm từ khóa MC5 -->
+          <div class="flex gap-2">
+            <input id="keyword-input" type="text" placeholder="Tìm từ khóa nhiều chữ (tên, tác giả, NXB)..."
+                   class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                   onkeydown="if(event.key==='Enter') searchByKeyword()" />
+            <button onclick="searchByKeyword()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium">
+              Tìm từ khóa
+            </button>
+            <button onclick="loadBooks(1)" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-3 py-2 rounded-lg text-sm">
+              Reset
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bảng sách -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3 border-b border-slate-200 flex items-center justify-between text-sm text-slate-600">
+          <span id="catalog-info">Đang tải danh sách...</span>
+          <div class="flex items-center gap-2" id="pagination-controls">
+            <button onclick="changePage(-1)" class="px-3 py-1 bg-slate-100 hover:bg-slate-200 rounded border">Trước</button>
+            <span id="page-indicator" class="font-medium">Trang 1</span>
+            <button onclick="changePage(1)" class="px-3 py-1 bg-slate-100 hover:bg-slate-200 rounded border">Sau</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 uppercase text-xs border-b">
+              <tr>
+                <th class="px-4 py-3">Mã sách</th>
+                <th class="px-4 py-3">Tên sách</th>
+                <th class="px-4 py-3">Tác giả</th>
+                <th class="px-4 py-3">Năm</th>
+                <th class="px-4 py-3">Rating</th>
+                <th class="px-4 py-3">Kho</th>
+                <th class="px-4 py-3 text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="books-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: RANGE INDEX (MC2) ==================== -->
+    <section id="tab-range" class="hidden space-y-5">
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
+        <h2 class="text-lg font-bold text-slate-900">Lọc Theo Khoảng Năm & Đánh Giá (MC2 — std::multimap)</h2>
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">Năm từ</label>
+            <input id="min-year" type="number" value="2015" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">Đến năm</label>
+            <input id="max-year" type="number" value="2025" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">Rating từ (0-5)</label>
+            <input id="min-rating" type="number" step="0.1" value="4.0" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">Đến Rating (0-5)</label>
+            <input id="max-rating" type="number" step="0.1" value="5.0" class="w-full border rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div class="flex items-end">
+            <button onclick="runRangeQuery()" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg text-sm font-medium">
+              Lọc dữ liệu
+            </button>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500">Có thể bỏ trống cặp Năm hoặc cặp Rating để lọc riêng lẻ. Tự động swap nếu nhập ngược khoảng.</p>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div id="range-info" class="px-5 py-3 border-b text-sm text-slate-600">Nhập khoảng và bấm Lọc dữ liệu.</div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 uppercase text-xs border-b">
+              <tr>
+                <th class="px-4 py-3">Mã sách</th>
+                <th class="px-4 py-3">Tên sách</th>
+                <th class="px-4 py-3">Tác giả</th>
+                <th class="px-4 py-3">Năm</th>
+                <th class="px-4 py-3">Rating</th>
+                <th class="px-4 py-3">Kho</th>
+              </tr>
+            </thead>
+            <tbody id="range-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: LOAN MANAGER (MC3) ==================== -->
+    <section id="tab-loans" class="hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Form Mượn sách -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+          <h2 class="text-base font-bold text-slate-900">Tạo Phiếu Mượn Sách (MC3)</h2>
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <input id="loan-id" type="text" placeholder="Mã phiếu (VD: LN9001)" class="border rounded-lg px-3 py-2" />
+            <input id="loan-student" type="text" placeholder="MSSV (VD: 22520001)" class="border rounded-lg px-3 py-2" />
+            <input id="loan-book" type="text" placeholder="Mã sách (VD: BK000001)" class="border rounded-lg px-3 py-2" />
+            <input id="loan-qty" type="number" value="1" min="1" placeholder="Số lượng" class="border rounded-lg px-3 py-2" />
+            <div>
+              <label class="text-xs text-slate-500">Ngày mượn (YYYYMMDD)</label>
+              <input id="loan-borrow-date" type="number" value="20261201" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+            </div>
+            <div>
+              <label class="text-xs text-slate-500">Hạn trả (YYYYMMDD)</label>
+              <input id="loan-due-date" type="number" value="20261210" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+            </div>
+          </div>
+          <button onclick="borrowBookSubmit()" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg text-sm font-medium">
+            Xác nhận mượn sách
+          </button>
+        </div>
+
+        <!-- Cảnh báo quá hạn Min-Heap -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+          <h2 class="text-base font-bold text-rose-700">Cảnh Báo Quá Hạn (Min-Heap + Lazy Deletion)</h2>
+          <div class="grid grid-cols-3 gap-2 text-sm">
+            <div>
+              <label class="text-xs text-slate-500">Ngày kiểm tra</label>
+              <input id="overdue-date" type="number" value="20261217" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+            </div>
+            <div>
+              <label class="text-xs text-slate-500">Top K phiếu</label>
+              <input id="overdue-k" type="number" value="10" min="1" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+            </div>
+            <div>
+              <label class="text-xs text-slate-500">Phạt / ngày (VNĐ)</label>
+              <input id="overdue-fine" type="number" value="5000" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+            </div>
+          </div>
+          <button onclick="loadOverdueLoans()" class="w-full bg-rose-600 hover:bg-rose-700 text-white py-2 rounded-lg text-sm font-medium">
+            Lấy Top K phiếu quá hạn lâu nhất
+          </button>
+          <div id="overdue-list" class="max-h-48 overflow-y-auto space-y-2 text-xs"></div>
+        </div>
+      </div>
+
+      <!-- Bảng tất cả phiếu mượn -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-5 py-3 border-b flex items-center justify-between">
+          <h3 class="font-bold text-sm">Danh Sách Phiếu Mượn</h3>
+          <select id="loan-filter" onchange="loadLoans()" class="border rounded-lg px-3 py-1.5 text-sm">
+            <option value="all">Tất cả phiếu</option>
+            <option value="active">Đang mượn</option>
+            <option value="returned">Đã trả</option>
+          </select>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 uppercase text-xs border-b">
+              <tr>
+                <th class="px-4 py-3">Mã phiếu</th>
+                <th class="px-4 py-3">MSSV</th>
+                <th class="px-4 py-3">Mã sách</th>
+                <th class="px-4 py-3">SL</th>
+                <th class="px-4 py-3">Ngày mượn</th>
+                <th class="px-4 py-3">Hạn trả</th>
+                <th class="px-4 py-3">Trạng thái</th>
+                <th class="px-4 py-3 text-right">Hành động</th>
+              </tr>
+            </thead>
+            <tbody id="loans-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: LRU CACHE (MC4) ==================== -->
+    <section id="tab-recent" class="hidden space-y-5">
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">Sách Vừa Xem Gần Nhất (MC4 — Doubly Linked List LRU O(1))</h2>
+            <p class="text-xs text-slate-500 mt-1">Thứ tự từ <b>Head (Mới nhất - MRU)</b> đến <b>Tail (Cũ nhất - LRU)</b>. Tự động cập nhật mỗi khi bạn xem chi tiết hoặc mượn sách.</p>
+          </div>
+          <button onclick="loadRecentBooks()" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg text-sm font-medium">
+            Làm mới
+          </button>
+        </div>
+        <div id="recent-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: BENCHMARK (MC2) ==================== -->
+    <section id="tab-benchmark" class="hidden space-y-5">
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Benchmark Hiệu Năng: 10.000 vs 100.000 Dòng</h2>
+          <p class="text-xs text-slate-500 mt-1">So sánh trực tiếp thời gian truy vấn của <b>std::vector (Duyệt tuyến tính)</b> với <b>Hash Table tự viết (MC1)</b> và <b>std::multimap (MC2)</b>.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="text-sm text-slate-600">Số truy vấn:</label>
+          <input id="bench-queries" type="number" value="300" min="50" max="2000" class="w-24 border rounded-lg px-3 py-2 text-sm" />
+          <button id="btn-run-bench" onclick="runBenchmarkUI()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-sm font-medium">
+            Chạy Benchmark
+          </button>
+        </div>
+      </div>
+
+      <div id="bench-results" class="hidden space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <h3 class="font-bold text-sm mb-3">Tra cứu chính xác: Vector vs Hash Table (ms — thấp hơn là nhanh hơn)</h3>
+            <canvas id="chart-exact" height="180"></canvas>
+          </div>
+          <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <h3 class="font-bold text-sm mb-3">Truy vấn khoảng Năm: Vector vs std::multimap (ms)</h3>
+            <canvas id="chart-range" height="180"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 uppercase text-xs border-b">
+              <tr>
+                <th class="px-4 py-3">Tập dữ liệu</th>
+                <th class="px-4 py-3">Vector Exact (ms)</th>
+                <th class="px-4 py-3">Hash Table (ms)</th>
+                <th class="px-4 py-3">Tăng tốc MC1</th>
+                <th class="px-4 py-3">Vector Range (ms)</th>
+                <th class="px-4 py-3">Multimap (ms)</th>
+                <th class="px-4 py-3">Tăng tốc MC2</th>
+              </tr>
+            </thead>
+            <tbody id="bench-tbody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL THÊM / SỬA SÁCH -->
+  <div id="book-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-xl max-w-lg w-full p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between border-b pb-3">
+        <h3 id="modal-title" class="text-lg font-bold">Thêm Sách Mới</h3>
+        <button onclick="closeBookModal()" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+      <div class="grid grid-cols-2 gap-3 text-sm">
+        <div class="col-span-2">
+          <label class="text-xs text-slate-500">Mã sách</label>
+          <input id="m-bookId" type="text" class="w-full border rounded-lg px-3 py-2 mt-0.5" placeholder="VD: BK999999" />
+        </div>
+        <div class="col-span-2">
+          <label class="text-xs text-slate-500">Tên sách</label>
+          <input id="m-title" type="text" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-500">Tác giả</label>
+          <input id="m-author" type="text" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-500">Nhà xuất bản</label>
+          <input id="m-publisher" type="text" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-500">Năm xuất bản</label>
+          <input id="m-year" type="number" value="2024" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-500">Đánh giá (0.0 - 5.0)</label>
+          <input id="m-rating" type="number" step="0.1" value="4.5" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-500">Tổng số bản</label>
+          <input id="m-total" type="number" value="5" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-500">Số bản còn lại</label>
+          <input id="m-avail" type="number" value="5" class="w-full border rounded-lg px-3 py-2 mt-0.5" />
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t">
+        <button onclick="closeBookModal()" class="px-4 py-2 rounded-lg border text-sm">Hủy</button>
+        <button onclick="saveBookModal()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Lưu sách</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL XEM CHI TIẾT SÁCH (KÍCH HOẠT LRU) -->
+  <div id="detail-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-xl max-w-md w-full p-6 space-y-3 shadow-xl">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h3 class="text-lg font-bold text-slate-900">Chi Tiết Sách (Đã ghi vào LRU)</h3>
+        <button onclick="document.getElementById('detail-modal').classList.add('hidden')" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+      <div id="detail-body" class="space-y-1.5 text-sm"></div>
+      <div class="pt-3 border-t flex justify-end">
+        <button onclick="document.getElementById('detail-modal').classList.add('hidden')" class="px-4 py-2 bg-slate-800 text-white rounded-lg text-sm">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="fixed bottom-5 right-5 px-4 py-3 rounded-lg shadow-lg text-white text-sm font-medium hidden z-50"></div>
+
+<script>
+  let currentPage = 1;
+  let totalPages = 1;
+  let editingBookId = null;
+  let chartExact = null;
+  let chartRange = null;
+
+  function showToast(msg, isError = false) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = `fixed bottom-5 right-5 px-4 py-3 rounded-lg shadow-lg text-white text-sm font-medium z-50 ${isError ? 'bg-rose-600' : 'bg-emerald-600'}`;
+    el.classList.remove('hidden');
+    setTimeout(() => el.classList.add('hidden'), 3200);
+  }
+
+  async function api(url, options = {}) {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Có lỗi xảy ra');
+    return data;
+  }
+
+  function switchTab(tab) {
+    ['catalog', 'range', 'loans', 'recent', 'benchmark'].forEach(t => {
+      document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+      document.getElementById(`nav-${t}`).classList.toggle('active', t === tab);
+    });
+    if (tab === 'loans') { loadLoans(); loadOverdueLoans(); }
+    if (tab === 'recent') loadRecentBooks();
+  }
+
+  async function loadStats() {
+    try {
+      const s = await api('/api/stats');
+      document.getElementById('stat-books').textContent = s.totalBooks.toLocaleString();
+      document.getElementById('stat-copies').textContent = `${s.availCopies.toLocaleString()} / ${s.totalCopies.toLocaleString()}`;
+      document.getElementById('stat-loans').textContent = `${s.activeLoans} / ${s.totalLoans}`;
+      document.getElementById('stat-lru').textContent = `${s.recentCount} / 20`;
+      document.getElementById('stat-words').textContent = s.indexedWords.toLocaleString();
+    } catch (e) { console.error(e); }
+  }
+
+  function renderBookRows(items, tbodyId, withActions = true) {
+    const tbody = document.getElementById(tbodyId);
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="${withActions ? 7 : 6}" class="px-4 py-6 text-center text-slate-400">Không có dữ liệu</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items.map(b => `
+      <tr class="hover:bg-slate-50">
+        <td class="px-4 py-2.5 font-mono font-semibold text-blue-700 cursor-pointer hover:underline" onclick="viewBookDetail('${b.bookId}')">${b.bookId}</td>
+        <td class="px-4 py-2.5 font-medium text-slate-900">${escapeHtml(b.title)}</td>
+        <td class="px-4 py-2.5 text-slate-600">${escapeHtml(b.author)}</td>
+        <td class="px-4 py-2.5">${b.year}</td>
+        <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">${b.rating.toFixed(1)}</span></td>
+        <td class="px-4 py-2.5">${b.availCopies} / ${b.totalCopies}</td>
+        ${withActions ? `
+        <td class="px-4 py-2.5 text-right space-x-1 whitespace-nowrap">
+          <button onclick="viewBookDetail('${b.bookId}')" class="px-2 py-1 text-xs bg-slate-100 hover:bg-slate-200 rounded">Xem</button>
+          <button onclick="restockBook('${b.bookId}')" class="px-2 py-1 text-xs bg-emerald-100 text-emerald-800 hover:bg-emerald-200 rounded">+Nhập</button>
+          <button onclick='openBookModal(${JSON.stringify(b).replace(/'/g, "&#39;")})' class="px-2 py-1 text-xs bg-blue-100 text-blue-800 hover:bg-blue-200 rounded">Sửa</button>
+          <button onclick="deleteBook('${b.bookId}')" class="px-2 py-1 text-xs bg-rose-100 text-rose-800 hover:bg-rose-200 rounded">Xóa</button>
+        </td>` : ''}
+      </tr>
+    `).join('');
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  async function loadBooks(page = 1) {
+    try {
+      const data = await api(`/api/books?page=${page}&limit=20`);
+      currentPage = data.page;
+      totalPages = data.totalPages;
+      document.getElementById('catalog-info').textContent = `Hiển thị ${data.items.length} / ${data.total.toLocaleString()} đầu sách`;
+      document.getElementById('page-indicator').textContent = `Trang ${currentPage} / ${totalPages}`;
+      document.getElementById('pagination-controls').classList.remove('hidden');
+      renderBookRows(data.items, 'books-tbody', true);
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  function changePage(delta) {
+    const next = currentPage + delta;
+    if (next >= 1 && next <= totalPages) loadBooks(next);
+  }
+
+  async function lookupExactBook() {
+    const id = document.getElementById('exact-id-input').value.trim();
+    if (!id) return;
+    await viewBookDetail(id);
+  }
+
+  async function viewBookDetail(id) {
+    try {
+      const b = await api(`/api/books/${encodeURIComponent(id)}`);
+      document.getElementById('detail-body').innerHTML = `
+        <div><span class="text-slate-500">Mã sách:</span> <b class="font-mono">${b.bookId}</b></div>
+        <div><span class="text-slate-500">Tên sách:</span> <b>${escapeHtml(b.title)}</b></div>
+        <div><span class="text-slate-500">Tác giả:</span> ${escapeHtml(b.author)}</div>
+        <div><span class="text-slate-500">Nhà xuất bản:</span> ${escapeHtml(b.publisher)}</div>
+        <div><span class="text-slate-500">Năm xuất bản:</span> ${b.year}</div>
+        <div><span class="text-slate-500">Đánh giá:</span> ${b.rating.toFixed(1)} / 5.0</div>
+        <div><span class="text-slate-500">Tồn kho:</span> ${b.availCopies} / ${b.totalCopies} bản</div>
+      `;
+      document.getElementById('detail-modal').classList.remove('hidden');
+      document.getElementById('detail-modal').classList.add('flex');
+      loadStats();
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function searchByKeyword() {
+    const q = document.getElementById('keyword-input').value.trim();
+    if (!q) return loadBooks(1);
+    try {
+      const data = await api(`/api/books/search?q=${encodeURIComponent(q)}&limit=50`);
+      document.getElementById('catalog-info').textContent = `Tìm thấy ${data.total.toLocaleString()} sách cho "${q}" (hiển thị tối đa ${data.returned})`;
+      document.getElementById('pagination-controls').classList.add('hidden');
+      renderBookRows(data.items, 'books-tbody', true);
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  function openBookModal(book = null) {
+    editingBookId = book ? book.bookId : null;
+    document.getElementById('modal-title').textContent = book ? `Chỉnh Sửa Sách: ${book.bookId}` : 'Thêm Sách Mới';
+    document.getElementById('m-bookId').value = book ? book.bookId : '';
+    document.getElementById('m-bookId').disabled = !!book;
+    document.getElementById('m-title').value = book ? book.title : '';
+    document.getElementById('m-author').value = book ? book.author : '';
+    document.getElementById('m-publisher').value = book ? book.publisher : '';
+    document.getElementById('m-year').value = book ? book.year : 2024;
+    document.getElementById('m-rating').value = book ? book.rating : 4.5;
+    document.getElementById('m-total').value = book ? book.totalCopies : 5;
+    document.getElementById('m-avail').value = book ? book.availCopies : 5;
+    document.getElementById('book-modal').classList.remove('hidden');
+    document.getElementById('book-modal').classList.add('flex');
+  }
+
+  function closeBookModal() {
+    document.getElementById('book-modal').classList.add('hidden');
+    document.getElementById('book-modal').classList.remove('flex');
+  }
+
+  async function saveBookModal() {
+    const payload = {
+      bookId: document.getElementById('m-bookId').value.trim(),
+      title: document.getElementById('m-title').value.trim(),
+      author: document.getElementById('m-author').value.trim(),
+      publisher: document.getElementById('m-publisher').value.trim(),
+      year: parseInt(document.getElementById('m-year').value),
+      rating: parseFloat(document.getElementById('m-rating').value),
+      totalCopies: parseInt(document.getElementById('m-total').value),
+      availCopies: parseInt(document.getElementById('m-avail').value)
+    };
+    try {
+      if (editingBookId) {
+        await api(`/api/books/${encodeURIComponent(editingBookId)}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Đã cập nhật sách thành công!');
+      } else {
+        await api('/api/books', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('Đã thêm sách mới vào toàn bộ hệ thống!');
+      }
+      closeBookModal();
+      loadBooks(currentPage);
+      loadStats();
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function restockBook(id) {
+    const qtyStr = prompt(`Nhập thêm bao nhiêu bản sách cho mã ${id}?`, '5');
+    if (!qtyStr) return;
+    const addCopies = parseInt(qtyStr);
+    if (isNaN(addCopies) || addCopies <= 0) return showToast('Số lượng nhập phải > 0', true);
+    try {
+      await api(`/api/books/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ addCopies }) });
+      showToast(`Đã nhập thêm ${addCopies} bản cho sách ${id}`);
+      loadBooks(currentPage);
+      loadStats();
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function deleteBook(id) {
+    if (!confirm(`Xóa sách ${id} khỏi Hash Table, Multimap, LRU và Inverted Index?`)) return;
+    try {
+      await api(`/api/books/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      showToast(`Đã xóa sách ${id}`);
+      loadBooks(currentPage);
+      loadStats();
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function runRangeQuery() {
+    const params = new URLSearchParams();
+    const minY = document.getElementById('min-year').value.trim();
+    const maxY = document.getElementById('max-year').value.trim();
+    const minR = document.getElementById('min-rating').value.trim();
+    const maxR = document.getElementById('max-rating').value.trim();
+    if (minY && maxY) { params.set('minYear', minY); params.set('maxYear', maxY); }
+    if (minR && maxR) { params.set('minRating', minR); params.set('maxRating', maxR); }
+    params.set('limit', '100');
+    try {
+      const data = await api(`/api/books/range?${params.toString()}`);
+      document.getElementById('range-info').textContent = `Tìm thấy ${data.total.toLocaleString()} sách khớp điều kiện (hiển thị tối đa ${data.returned})`;
+      renderBookRows(data.items, 'range-tbody', false);
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function loadLoans() {
+    const status = document.getElementById('loan-filter').value;
+    try {
+      const data = await api(`/api/loans?status=${status}`);
+      const tbody = document.getElementById('loans-tbody');
+      if (!data.items.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">Không có phiếu mượn nào</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.items.map(r => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-2.5 font-mono font-semibold">${r.loanId}</td>
+          <td class="px-4 py-2.5">${r.studentId}</td>
+          <td class="px-4 py-2.5 font-mono text-blue-700">${r.bookId}</td>
+          <td class="px-4 py-2.5">${r.quantity}</td>
+          <td class="px-4 py-2.5">${r.borrowDate}</td>
+          <td class="px-4 py-2.5 font-medium">${r.dueDate}</td>
+          <td class="px-4 py-2.5">
+            ${r.isReturned
+              ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-xs font-medium">Đã trả</span>'
+              : '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs font-medium">Đang mượn</span>'}
+          </td>
+          <td class="px-4 py-2.5 text-right">
+            ${!r.isReturned ? `<button onclick="returnBookAction('${r.loanId}')" class="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs">Trả sách</button>` : '—'}
+          </td>
+        </tr>
+      `).join('');
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function borrowBookSubmit() {
+    const payload = {
+      loanId: document.getElementById('loan-id').value.trim(),
+      studentId: document.getElementById('loan-student').value.trim(),
+      bookId: document.getElementById('loan-book').value.trim(),
+      quantity: parseInt(document.getElementById('loan-qty').value),
+      borrowDate: parseInt(document.getElementById('loan-borrow-date').value),
+      dueDate: parseInt(document.getElementById('loan-due-date').value)
+    };
+    try {
+      await api('/api/loans/borrow', { method: 'POST', body: JSON.stringify(payload) });
+      showToast('Tạo phiếu mượn thành công!');
+      loadLoans();
+      loadOverdueLoans();
+      loadStats();
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function returnBookAction(loanId) {
+    try {
+      await api('/api/loans/return', { method: 'POST', body: JSON.stringify({ loanId }) });
+      showToast(`Đã trả sách cho phiếu ${loanId}`);
+      loadLoans();
+      loadOverdueLoans();
+      loadStats();
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function loadOverdueLoans() {
+    const date = document.getElementById('overdue-date').value;
+    const k = document.getElementById('overdue-k').value;
+    const fine = document.getElementById('overdue-fine').value;
+    try {
+      const data = await api(`/api/loans/overdue?date=${date}&k=${k}&finePerDay=${fine}`);
+      const el = document.getElementById('overdue-list');
+      if (!data.items.length) {
+        el.innerHTML = '<div class="text-slate-400 py-3 text-center">Không có phiếu quá hạn tại ngày này.</div>';
+        return;
+      }
+      el.innerHTML = data.items.map((r, idx) => `
+        <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-between">
+          <div>
+            <span class="font-bold text-rose-700">#${idx + 1} ${r.loanId}</span>
+            — MSSV: <b>${r.studentId}</b> | Sách: <b class="font-mono">${r.bookId}</b> | Hạn: <b>${r.dueDate}</b>
+          </div>
+          <span class="font-bold text-rose-700">${r.fine.toLocaleString()} đ</span>
+        </div>
+      `).join('');
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function loadRecentBooks() {
+    try {
+      const data = await api('/api/books/recent');
+      const el = document.getElementById('recent-list');
+      if (!data.items.length) {
+        el.innerHTML = '<div class="col-span-full text-center text-slate-400 py-8">Chưa có sách nào được xem. Hãy tra cứu hoặc bấm "Xem" 1 cuốn sách ở Kho sách.</div>';
+        return;
+      }
+      el.innerHTML = data.items.map((b, i) => `
+        <div class="p-4 rounded-xl border ${i === 0 ? 'border-purple-400 bg-purple-50' : 'border-slate-200 bg-slate-50'}">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-bold px-2 py-0.5 rounded ${i === 0 ? 'bg-purple-600 text-white' : 'bg-slate-200 text-slate-700'}">
+              ${i === 0 ? 'HEAD (Mới nhất)' : (i === data.items.length - 1 ? 'TAIL (Cũ nhất)' : `Node #${i + 1}`)}
+            </span>
+            <span class="font-mono text-xs text-blue-700 font-semibold">${b.bookId}</span>
+          </div>
+          <div class="font-bold text-slate-900 mt-1">${escapeHtml(b.title)}</div>
+          <div class="text-xs text-slate-600">${escapeHtml(b.author)} • ${b.year} • ⭐ ${b.rating.toFixed(1)}</div>
+        </div>
+      `).join('');
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function runBenchmarkUI() {
+    const btn = document.getElementById('btn-run-bench');
+    const queries = document.getElementById('bench-queries').value;
+    btn.disabled = true;
+    btn.textContent = 'Đang đo hiệu năng...';
+    try {
+      const data = await api(`/api/benchmark?queries=${queries}`);
+      document.getElementById('bench-results').classList.remove('hidden');
+
+      const datasets = [];
+      if (data.dataset10k.available) datasets.push({ label: '10k sách', d: data.dataset10k });
+      if (data.dataset100k.available) datasets.push({ label: '100k sách', d: data.dataset100k });
+
+      const labels = datasets.map(x => x.label);
+      const vecExact = datasets.map(x => x.d.exactLookup.vectorMs);
+      const hashExact = datasets.map(x => x.d.exactLookup.hashTableMs);
+      const vecRange = datasets.map(x => x.d.rangeQuery.vectorMs);
+      const mmRange = datasets.map(x => x.d.rangeQuery.multimapMs);
+
+      if (chartExact) chartExact.destroy();
+      chartExact = new Chart(document.getElementById('chart-exact'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Vector Scan (ms)', data: vecExact, backgroundColor: '#f43f5e' },
+            { label: 'Hash Table MC1 (ms)', data: hashExact, backgroundColor: '#2563eb' }
+          ]
+        }
+      });
+
+      if (chartRange) chartRange.destroy();
+      chartRange = new Chart(document.getElementById('chart-range'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Vector Scan (ms)', data: vecRange, backgroundColor: '#f59e0b' },
+            { label: 'std::multimap MC2 (ms)', data: mmRange, backgroundColor: '#10b981' }
+          ]
+        }
+      });
+
+      document.getElementById('bench-tbody').innerHTML = datasets.map(x => {
+        const ex = x.d.exactLookup;
+        const rg = x.d.rangeQuery;
+        const sp1 = ex.hashTableMs > 0 ? (ex.vectorMs / ex.hashTableMs).toFixed(1) + 'x' : '∞';
+        const sp2 = rg.multimapMs > 0 ? (rg.vectorMs / rg.multimapMs).toFixed(1) + 'x' : '∞';
+        return `
+          <tr>
+            <td class="px-4 py-3 font-bold">${x.label} (${x.d.recordCount.toLocaleString()} dòng)</td>
+            <td class="px-4 py-3">${ex.vectorMs.toFixed(3)}</td>
+            <td class="px-4 py-3 font-bold text-blue-700">${ex.hashTableMs.toFixed(4)}</td>
+            <td class="px-4 py-3 font-bold text-emerald-700">${sp1}</td>
+            <td class="px-4 py-3">${rg.vectorMs.toFixed(3)}</td>
+            <td class="px-4 py-3 font-bold text-emerald-700">${rg.multimapMs.toFixed(3)}</td>
+            <td class="px-4 py-3 font-bold text-emerald-700">${sp2}</td>
+          </tr>
+        `;
+      }).join('');
+      showToast('Chạy Benchmark hoàn tất!');
+    } catch (e) { showToast(e.message, true); }
+    finally {
+      btn.disabled = false;
+      btn.textContent = 'Chạy Benchmark';
+    }
+  }
+
+  async function saveAllCSV() {
+    try {
+      const res = await api('/api/books/save', { method: 'POST' });
+      showToast(res.message);
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function switchDataset(ds) {
+    try {
+      showToast(`Đang nạp tập ${ds}...`);
+      const res = await api('/api/books/import', { method: 'POST', body: JSON.stringify({ dataset: ds }) });
+      showToast(res.message);
+      loadBooks(1);
+      loadStats();
+    } catch (e) { showToast(e.message, true); }
+  }
+
+  async function importUploadedCSV(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const text = await file.text();
+    try {
+      const res = await api('/api/books/import', { method: 'POST', body: JSON.stringify({ csvContent: text }) });
+      showToast(res.message);
+      loadBooks(1);
+      loadStats();
+    } catch (e) { showToast(e.message, true); }
+    event.target.value = '';
+  }
+
+  // Khởi chạy ban đầu
+  loadStats();
+  loadBooks(1);
+</script>
+</body>
+</html>
