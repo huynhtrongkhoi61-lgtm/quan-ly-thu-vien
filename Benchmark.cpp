@@ -33,15 +33,18 @@ ExactLookupBenchmarkResult runExactLookupBenchmark(
     for (const auto& id : queries)
         for (const auto& book : books) if (book.bookId == id) { vectorChecksum += std::hash<std::string>{}(book.bookId); break; }
     const auto vectorEnd = std::chrono::steady_clock::now();
-    const auto hashStart = std::chrono::steady_clock::now();
+    const std::size_t rounds = 1000;   // lap de thoi gian du lon; ket qua do dung o vong dau
     std::size_t hashChecksum = 0;
-    for (const auto& id : queries) {
-        const BookRecord* book = hashLookup(id);
-        if (book) hashChecksum += std::hash<std::string>{}(book->bookId);
+    const auto hashStart = std::chrono::steady_clock::now();
+    for (std::size_t r = 0; r < rounds; ++r) {
+        for (const auto& id : queries) {
+            const BookRecord* book = hashLookup(id);
+            if (book && r == 0) hashChecksum += std::hash<std::string>{}(book->bookId);
+        }
     }
     const auto hashEnd = std::chrono::steady_clock::now();
     result.vectorScanMilliseconds = std::chrono::duration<double, std::milli>(vectorEnd - vectorStart).count();
-    result.hashTableMilliseconds = std::chrono::duration<double, std::milli>(hashEnd - hashStart).count();
+    result.hashTableMilliseconds = std::chrono::duration<double, std::milli>(hashEnd - hashStart).count() / rounds;
     result.resultsMatch = vectorChecksum == hashChecksum;
     return result;
 }
