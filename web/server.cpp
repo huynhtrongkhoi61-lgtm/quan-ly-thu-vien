@@ -36,8 +36,8 @@ struct LibraryApp {
     LoanManager loanManager;
     LRUCache recentBooks;
     InvertedIndex searchIndex;
-    std::string activeBooksFile = "books_10k.csv";
-    std::string activeLoansFile = "loans.csv";
+    std::string activeBooksFile = "data/books_10k.csv";
+    std::string activeLoansFile = "data/loans.csv";
     std::mutex mtx;
 };
 
@@ -120,8 +120,8 @@ int main() {
     httplib::Server svr;
 
     // Serve giao dien tinh tu thu muc ./web
-    if (!svr.set_mount_point("/", ".")) {
-        std::cout << "[WARN] Khong the mount thu muc hien tai cho index.html\n";
+    if (!svr.set_mount_point("/", "./web")) {
+        std::cout << "[WARN] Khong the mount thu muc ./web cho index.html\n";
     }
 
     // =========================================================
@@ -304,14 +304,14 @@ int main() {
 
             if (body.contains("csvContent") && body["csvContent"].is_string()) {
                 // Luu tam noi dung CSV upload len va nap bang loadBooksCSV
-                targetPath = "uploaded_books.csv";
+                targetPath = "data/uploaded_books.csv";
                 std::ofstream out(targetPath, std::ios::binary | std::ios::trunc);
                 out << body["csvContent"].get<std::string>();
                 out.close();
             } else if (body.contains("dataset")) {
                 std::string ds = body["dataset"].get<std::string>();
-                if (ds == "100k") targetPath = "books_100k.csv";
-                else targetPath = "books_10k.csv";
+                if (ds == "100k") targetPath = "data/books_100k.csv";
+                else targetPath = "data/books_10k.csv";
             } else {
                 sendJson(res, {{"error", "Thieu tham so dataset hoac csvContent"}}, 400);
                 return;
@@ -589,8 +589,8 @@ int main() {
 
         json result = {
             {"queries", queries},
-            {"dataset10k", benchFile("books_10k.csv")},
-            {"dataset100k", benchFile("books_100k.csv")}
+            {"dataset10k", benchFile("data/books_10k.csv")},
+            {"dataset100k", benchFile("data/books_100k.csv")}
         };
         sendJson(res, result);
     });
