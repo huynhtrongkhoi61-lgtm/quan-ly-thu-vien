@@ -23,9 +23,7 @@ struct BookRecord {
     int availCopies = 0;  // Số bản hiện còn trong kho
 };
 
-// =========================================================
-// MC1 (KHÔI) - [TỰ VIẾT #1]: HASH TABLE (QUADRATIC PROBING)
-// =========================================================
+
 enum SlotState {
     SLOT_EMPTY,
     SLOT_OCCUPIED,
